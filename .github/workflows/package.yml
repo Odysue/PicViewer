@@ -1,0 +1,82 @@
+name: Multi-platform packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install WiX (Windows only)
+        if: runner.os == 'Windows'
+        run: dotnet tool install --global wix
+
+      - name: Install Linux build deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
+      - name: Prepare ONNX Runtime and models
+        shell: bash
+        run: |
+          cargo run --bin fetch-runtime
+          cargo run --bin fetch-models -- target/release/models
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Package
+        shell: bash
+        run: python tools/package.py --skip-downloads
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.os }}
+          path: dist/*/*
+          if-no-files-found: error
+
+  sync:
+    name: Sync all artifacts
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: false
+
+      - name: Flatten into dist/<platform>
+        shell: bash
+        run: |
+          for dir in dist/packages-*; do
+            os="${dir#dist/packages-}"
+            mkdir -p "dist/$os"
+            find "$dir" -type f -exec cp {} "dist/$os/" \;
+          done
+
+      - name: Build unified manifest
+        shell: bash
+        run: python tools/package_all.py sync && python tools/package_all.py verify
+
+      - name: Upload unified release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: pic-ocr-viewer-all
+          path: dist/all/*
+          if-no-files-found: error

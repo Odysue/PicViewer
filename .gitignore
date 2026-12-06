@@ -1,0 +1,9 @@
+/target/
+/dist/
+/.wix/
+/.workbuddy/
+*.part
+onnxruntime.dll
+libonnxruntime*.so
+libonnxruntime*.dylib
+onnxruntime.nupkg

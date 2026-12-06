@@ -1,0 +1,27 @@
+[package]
+name = "pic-ocr-viewer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "离线跨平台图片查看器，内置本地 OCR"
+
+[features]
+default = ["model-download"]
+# 关闭后完全不链接 HTTP 下载器，适合严格离线发布；模型需由 fetch-models 预先准备。
+model-download = ["rapidocr-core/model-download"]
+
+[dependencies]
+gpui = { package = "gpui-ce", version = "0.3" }
+gpui_platform = { package = "gpui_ce_platform", version = "0.3" }
+rapidocr-core = { version = "0.3.1", default-features = false, features = ["load-dynamic"] }
+imagesize = "0.15"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+zip = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
