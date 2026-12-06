@@ -81,6 +81,13 @@ python tools/package_all.py sync    # 汇总 dist/* 到 dist/all/ 并生成 SHA-
 python tools/package_all.py verify  # 校验清单
 ```
 
+发布到 GitHub Releases（复用本机 git 凭据，自动建 tag、上传安装包；可重复执行更新资产）：
+
+```bash
+python tools/publish_release.py
+python tools/publish_release.py --tag v0.1.1 --notes "本次更新说明"
+```
+
 仓库自带 `.github/workflows/package.yml`，推送 `v*` 标签或在 Actions 手动触发，会自动在 Windows/macOS/Linux 三个 runner 上构建、打包并汇总为单一发布包。
 
 Windows MSI 需要 WiX 6 及 UI 扩展（提供可选择安装路径的安装向导）：
