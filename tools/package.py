@@ -28,7 +28,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "Pic OCR Viewer"
 APP_ID = "pic-ocr-viewer"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def run(*cmd, **kwargs):

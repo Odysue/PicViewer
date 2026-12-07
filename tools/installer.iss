@@ -3,7 +3,7 @@
 ; 关键：模型必须安装到 {app}\models 子目录，程序才能优先使用安装目录的模型而非 AppData。
 
 #define MyAppName "Pic OCR Viewer"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.1"
 #define MyAppPublisher "Pic OCR Viewer"
 #define MyAppExeName "pic-ocr-viewer.exe"
 #define MyAppId "{{8F3A1C2E-5B7D-4A90-9E11-6D2F4B8C0A77}"

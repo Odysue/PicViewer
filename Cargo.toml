@@ -1,6 +1,6 @@
 [package]
 name = "pic-ocr-viewer"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.95"
 description = "离线跨平台图片查看器，内置本地 OCR"

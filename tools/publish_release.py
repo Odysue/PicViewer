@@ -24,21 +24,22 @@ OWNER = "Odysue"
 REPO = "PicViewer"
 API = "https://api.github.com"
 UPLOADS = "https://uploads.github.com"
-TAG = "v0.1.0"
-TITLE = "v0.1.0 · 离线 OCR 图片查看器"
+TAG = "v0.1.1"
+TITLE = "v0.1.1 · 离线 OCR 图片查看器"
 NOTES = """基于 Rust + GPUI 的跨平台离线 OCR 图片查看器，内置 PP-OCRv5 中文模型，完全离线识别。
 
 ## 下载
-- **pic-ocr-viewer-0.1.0-windows-x64-setup.msi** — Windows 安装程序，带安装路径选择向导
-- **pic-ocr-viewer-0.1.0-windows-x64-portable.zip** — Windows 便携版（exe + 运行时 + 模型，解压即用）
+- **pic-ocr-viewer-0.1.1-windows-x64-setup.msi** — Windows 安装程序，带安装路径选择向导
+- **pic-ocr-viewer-0.1.1-windows-x64-portable.zip** — Windows 便携版（exe + 运行时 + 模型，解压即用）
 
 macOS / Linux 版本请用仓库中的 `tools/package.py` 自行构建，或在 Actions 下载多端产物。
 
 ## 主要功能
 - 打开本地图片 / 剪贴板粘贴截图（Ctrl+V）
 - 离线 OCR（PP-OCRv5），识别框叠加、结果列表与置信度
-- 右键菜单：复制 / 复制全部 / 网址用浏览器打开
+- 右键或双击结果行：复制 / 复制全部 / 网址用浏览器打开
 - 历史解析记录、缩放适应、设为默认图片查看器
+- 设置面板：自定义模型目录、GitHub Release 版本检查、QQ 交流群入口
 
 需要 Windows 10 x64。首次运行无需联网，模型已打包。"""
 
@@ -115,6 +116,18 @@ def ensure_release(token: str, tag: str, title: str, notes: str) -> int:
 
 def upload_asset(token: str, release_id: int, path: Path, name: str | None = None):
     name = name or path.name
+    # GitHub 不允许同名资产重复上传；先删除已有同名资产，保证脚本可重复执行。
+    try:
+        _, existing = request(
+            "GET", API + f"/repos/{OWNER}/{REPO}/releases/{release_id}/assets", token)
+        for old in existing:
+            if old.get("name") == name:
+                request("DELETE", API + f"/repos/{OWNER}/{REPO}/releases/assets/{old['id']}", token)
+                print(f"  removed stale asset {name}")
+                break
+    except RuntimeError as error:
+        print(f"  warning: could not list assets: {error}")
+
     url = f"{UPLOADS}/repos/{OWNER}/{REPO}/releases/{release_id}/assets?name={name}"
     print(f"uploading {name} ({path.stat().st_size / 1048576:.1f} MiB) ...", flush=True)
     with path.open("rb") as f:
@@ -135,8 +148,8 @@ def main():
     token = github_token()
     dist = Path(args.dist)
     assets = [
-        dist / "pic-ocr-viewer-0.1.0-windows-x64-setup.msi",
-        dist / "pic-ocr-viewer-0.1.0-windows-x64-portable.zip",
+        dist / "pic-ocr-viewer-0.1.1-windows-x64-setup.msi",
+        dist / "pic-ocr-viewer-0.1.1-windows-x64-portable.zip",
         dist / "manifest.json",
     ]
     for asset in assets:
