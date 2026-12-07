@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +50,10 @@ def cmd_local():
 
 def cmd_sync():
     os.makedirs(ALL, exist_ok=True)
-    manifest = {"version": "0.1.0", "artifacts": []}
+    cargo_toml = os.path.join(ROOT, "Cargo.toml")
+    with open(cargo_toml, encoding="utf-8") as handle:
+        match = re.search(r'^version\s*=\s*"([^"]+)"', handle.read(), re.MULTILINE)
+    manifest = {"version": match.group(1) if match else "0.0.0", "artifacts": []}
     for entry in sorted(os.listdir(DIST)):
         platform_dir = os.path.join(DIST, entry)
         if entry == "all" or not os.path.isdir(platform_dir):

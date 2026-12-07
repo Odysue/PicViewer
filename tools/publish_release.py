@@ -6,7 +6,7 @@ dependency). Idempotent: re-running updates the existing release's assets.
 
 Usage:
     python tools/publish_release.py                 # use defaults
-    python tools/publish_release.py --tag v0.1.1 --notes "..."
+    python tools/publish_release.py --tag v0.1.2 --notes "..."
 """
 from __future__ import annotations
 
@@ -24,24 +24,33 @@ OWNER = "Odysue"
 REPO = "PicViewer"
 API = "https://api.github.com"
 UPLOADS = "https://uploads.github.com"
-TAG = "v0.1.1"
-TITLE = "v0.1.1 · 离线 OCR 图片查看器"
-NOTES = """基于 Rust + GPUI 的跨平台离线 OCR 图片查看器，内置 PP-OCRv5 中文模型，完全离线识别。
+TAG = "v0.1.2"
+TITLE = "v0.1.2 · 图片/视频查看器 + 离线 OCR"
+NOTES = """基于 Rust + GPUI 的跨平台离线图片/视频查看器，内置 PP-OCRv5 中文模型。
 
 ## 下载
-- **pic-ocr-viewer-0.1.1-windows-x64-setup.msi** — Windows 安装程序，带安装路径选择向导
-- **pic-ocr-viewer-0.1.1-windows-x64-portable.zip** — Windows 便携版（exe + 运行时 + 模型，解压即用）
+- **pic-ocr-viewer-0.1.2-windows-x64-setup.exe** — Inno Setup 安装程序，默认安装到 D:\\Pic OCR Viewer
+- **pic-ocr-viewer-0.1.2-windows-x64-setup.msi** — MSI 安装程序（企业部署用）
+- **pic-ocr-viewer-0.1.2-windows-x64-portable.zip** — 便携版（exe + 运行时 + 模型，解压即用）
 
 macOS / Linux 版本请用仓库中的 `tools/package.py` 自行构建，或在 Actions 下载多端产物。
 
+## 本次更新
+- 工具栏移到底部，设置按钮移到右上角，QQ 群入口仅保留在设置面板
+- 修复打开设置/QQ 群时闪出 cmd 控制台窗口的问题（改用 ShellExecuteW）
+- 图片支持 0/90/180/270 度旋转，识别框随旋转同步映射
+- 扩展图片格式支持（PNG/JPG/WebP/GIF/TIFF/AVIF/QOI 等）并注册右键「打开方式」
+- 增加常见视频格式播放能力（需本机 ffmpeg，或一键用系统播放器打开）
+- 视频/图片均可通过「打开方式关联」按钮加入 Windows 右键菜单
+
 ## 主要功能
-- 打开本地图片 / 剪贴板粘贴截图（Ctrl+V）
+- 打开本地图片 / 视频 / 剪贴板粘贴截图（Ctrl+V）
 - 离线 OCR（PP-OCRv5），识别框叠加、结果列表与置信度
 - 右键或双击结果行：复制 / 复制全部 / 网址用浏览器打开
-- 历史解析记录、缩放适应、设为默认图片查看器
+- 历史解析记录、缩放适应、图片旋转、视频播放/暂停
 - 设置面板：自定义模型目录、GitHub Release 版本检查、QQ 交流群入口
 
-需要 Windows 10 x64。首次运行无需联网，模型已打包。"""
+需要 Windows 10 x64。OCR 完全离线；视频帧解码需本机有 ffmpeg。"""
 
 
 def github_token() -> str:
@@ -148,8 +157,9 @@ def main():
     token = github_token()
     dist = Path(args.dist)
     assets = [
-        dist / "pic-ocr-viewer-0.1.1-windows-x64-setup.msi",
-        dist / "pic-ocr-viewer-0.1.1-windows-x64-portable.zip",
+        dist / "pic-ocr-viewer-0.1.2-windows-x64-setup.exe",
+        dist / "pic-ocr-viewer-0.1.2-windows-x64-setup.msi",
+        dist / "pic-ocr-viewer-0.1.2-windows-x64-portable.zip",
         dist / "manifest.json",
     ]
     for asset in assets:

@@ -3,6 +3,7 @@
 pub mod assoc;
 pub mod clipboard;
 pub mod history;
+pub mod media;
 pub mod model_dir;
 pub mod ocr;
 pub mod settings;

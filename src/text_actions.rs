@@ -1,6 +1,7 @@
-//! 识别文本的辅助操作：URL 检测与用系统默认浏览器打开。
-
-use std::process::Command;
+//! 识别文本的辅助操作：URL 检测与用系统默认程序打开。
+//!
+//! Windows 上通过 ShellExecuteW 直接调用系统 shell，不经过 cmd.exe，
+//! 避免启动外部链接时闪出控制台窗口。
 
 /// 从一段识别文本中提取第一个 URL。
 ///
@@ -37,17 +38,79 @@ pub fn first_url(text: &str) -> Option<String> {
 /// 用系统默认浏览器打开 URL。
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let result = Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
+    {
+        shell_open(url)
+    }
 
     #[cfg(target_os = "macos")]
-    let result = Command::new("open").arg(url).spawn();
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开浏览器: {error}"))
+    }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let result = Command::new("xdg-open").arg(url).spawn();
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开浏览器: {error}"))
+    }
+}
 
-    result.map(|_| ()).map_err(|error| format!("无法打开浏览器: {error}"))
+/// 用系统默认程序打开任意文件或 URL（视频、图片等）。
+pub fn open_with_system(target: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        shell_open(target)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开: {error}"))
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开: {error}"))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn shell_open(target: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let mut wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut verb: Vec<u16> = "open\0".encode_utf16().collect();
+    // ShellExecuteW 返回值 > 32 表示成功；HINSTANCE 是指针，转 usize 判断。
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut::<std::ffi::c_void>() as HWND,
+            verb.as_mut_ptr(),
+            wide.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result as usize > 32 {
+        Ok(())
+    } else {
+        Err(format!("无法打开（系统 Shell 错误码 {}）", result as usize))
+    }
 }
 
 #[cfg(test)]

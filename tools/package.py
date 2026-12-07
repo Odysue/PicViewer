@@ -28,7 +28,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "Pic OCR Viewer"
 APP_ID = "pic-ocr-viewer"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 
 def run(*cmd, **kwargs):
@@ -193,8 +193,8 @@ def find_iscc():
     candidates.append(local if os.path.isfile(local) else None)
     for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")):
         if base:
-            candidates.append(os.path.join(base, "Inno Setup 6", "ISCC.exe"))
-            candidates.append(os.path.join(base, "Inno Setup 5", "ISCC.exe"))
+            for version in ("Inno Setup 7", "Inno Setup 6", "Inno Setup 5"):
+                candidates.append(os.path.join(base, version, "ISCC.exe"))
     for candidate in candidates:
         if candidate and os.path.isfile(candidate):
             return candidate

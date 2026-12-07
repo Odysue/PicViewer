@@ -1,10 +1,13 @@
-# Pic OCR Viewer · 离线 OCR 图片查看器
+# Pic OCR Viewer · 图片/视频查看器 + 离线 OCR
 
-基于 Rust + GPUI 的跨平台图片查看器，内置完全离线的 OCR（PP-OCRv5 中文模型 + ONNX Runtime）。不联网、不上传图片，所有识别都在本机完成。
+基于 Rust + GPUI 的跨平台图片/视频查看器，内置完全离线的 OCR（PP-OCRv5 中文模型 + ONNX Runtime）。图片识别不联网、不上传，所有 OCR 都在本机完成。
 
 ## 功能
 
-- 打开本地图片文件、从剪贴板粘贴截图（Ctrl+V）
+- 打开本地图片/视频文件、从剪贴板粘贴截图（Ctrl+V）
+- 支持 PNG/JPG/JPEG/GIF/WebP/BMP/TIFF/ICO/AVIF/QOI/TGA/EXR 等图片格式
+- 支持 MP4/MKV/AVI/MOV/WebM/WMV/FLV 等常见视频格式播放（本机需有 ffmpeg；也可一键用系统播放器打开）
+- 图片支持左转/右转 90°，识别框随旋转同步映射
 - 后台线程 OCR 识别，按原图坐标绘制识别框，点击结果高亮对应框
 - 一键复制识别文本；每行都有独立「复制」按钮和「复制全部」
 - **识别结果操作菜单**：右键或**双击**结果行 → 复制此行 / 复制全部 / 检测到网址时用系统默认浏览器打开
@@ -13,8 +16,8 @@
   - 自定义模型目录，或使用「恢复自动探测」（exe 同级 `models/` → 用户目录）
   - GitHub Release 版本检查与下载入口
   - QQ 交流群一键加入
-- 缩放 / 适应窗口
-- Windows 下可注册为图片文件的默认打开程序
+- 缩放 / 适应窗口；工具栏在窗口下方，设置按钮在右上角
+- Windows 下可把图片/视频注册进右键「打开方式」列表
 - Release 构建隐藏控制台窗口，带专属应用图标
 - 一键打包为可安装程序（Windows Inno Setup EXE / MSI、macOS DMG、Linux DEB）+ 便携包
 
@@ -22,7 +25,7 @@
 
 | 快捷键 | 功能 |
 |---|---|
-| Ctrl/Cmd + O | 打开图片 |
+| Ctrl/Cmd + O | 打开图片/视频 |
 | Ctrl/Cmd + V | 粘贴剪贴板图片 |
 | Ctrl/Cmd + R | 开始 OCR |
 | Ctrl/Cmd + C | 复制识别文本 |
@@ -30,6 +33,9 @@
 | Ctrl/Cmd + , | 打开设置 |
 | + / - | 放大 / 缩小 |
 | 0 | 适应窗口 |
+| Ctrl/Cmd + ← / → | 图片左转 / 右转 90° |
+| Space | 视频播放 / 暂停 |
+| Ctrl/Cmd + E | 用系统默认程序打开当前文件 |
 | 双击识别行 | 弹出复制 / 浏览器打开菜单 |
 
 ## 从源码构建
@@ -58,6 +64,8 @@ target/release/pic-ocr-viewer.exe your-image.png
 target/release/pic-ocr-viewer.exe --ocr your-image.png
 ```
 
+视频播放需要本机安装 ffmpeg（加入 PATH，或放在 `D:\Tools\ffmpeg-*\bin`、`C:\ffmpeg\bin`、`%LOCALAPPDATA%\ffmpeg\bin`）。找不到 ffmpeg 时，点击工具栏「系统播放器」仍可用系统默认播放器打开视频。
+
 ## 设为默认图片查看器
 
 ```bash
@@ -67,7 +75,7 @@ pic-ocr-viewer.exe --install-assoc
 pic-ocr-viewer.exe --uninstall-assoc
 ```
 
-注册后到「设置 → 应用 → 默认应用 → 按文件类型选择默认值」中，把 `.png/.jpg/...` 选为 Pic OCR Viewer。程序界面上也有「设为图片默认程序」按钮。
+注册后到「设置 → 应用 → 默认应用 → 按文件类型选择默认值」中，把 `.png/.jpg/...` 选为 Pic OCR Viewer；也可直接在文件上右键 →「打开方式」找到 Pic Viewer。程序界面下方工具栏有「打开方式关联」按钮。
 
 Windows 8+ 的默认程序由 UserChoice（带哈希校验）保护，任何程序都无法静默改写，因此最后一步必须由用户在系统设置中确认。
 
@@ -91,14 +99,14 @@ python tools/package_all.py verify  # 校验清单
 
 ```bash
 python tools/publish_release.py
-python tools/publish_release.py --tag v0.1.1 --notes "本次更新说明"
+python tools/publish_release.py --tag v0.1.2 --notes "本次更新说明"
 ```
 
 仓库自带 `.github/workflows/package.yml`，推送 `v*` 标签或在 Actions 手动触发，会自动在 Windows/macOS/Linux 三个 runner 上构建、打包并汇总为单一发布包。
 
 ### Windows 安装器
 
-- **首选：Inno Setup**（`tools/installer.iss`，生成带安装路径选择的 EXE）。安装 Inno Setup 6 后 `package.py` 会自动找到 `ISCC.exe`；也可把它放到 `tools/vendor/inno/ISCC.exe`。模型会安装到 `{app}\models`，与 exe 同级。
+- **首选：Inno Setup**（`tools/installer.iss`，生成带安装路径选择的 EXE）。**默认安装到 `D:\Pic OCR Viewer`**，向导中可改。安装 Inno Setup 6/7 后 `package.py` 会自动找到 `ISCC.exe`；也可把它放到 `tools/vendor/inno/ISCC.exe`。模型会安装到 `{app}\models`，与 exe 同级。
 - **兼容：WiX MSI**。WiX 6 及 UI 扩展：
 
 ```bash
