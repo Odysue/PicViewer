@@ -5,4 +5,6 @@ pub mod clipboard;
 pub mod history;
 pub mod model_dir;
 pub mod ocr;
+pub mod settings;
 pub mod text_actions;
+pub mod updater;

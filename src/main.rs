@@ -22,7 +22,9 @@ use pic_ocr_viewer::{
     history::{HistoryEntry, HistoryStore},
     model_dir::resolve_model_dir,
     ocr::{OcrEngine, RecognizedLine},
+    settings::{model_dir_ready, Settings},
     text_actions::{first_url, open_in_browser},
+    updater::{self, QQ_GROUP_URL},
 };
 
 const PANEL_WIDTH: f32 = 340.0;
@@ -38,14 +40,31 @@ actions!(
         ToggleHistory,
         ZoomIn,
         ZoomOut,
-        FitImage
+        FitImage,
+        OpenSettings
     ]
 );
+
+/// 设置面板中的子视图。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsTab {
+    General,
+    Update,
+}
+
+/// 更新检查状态。
+#[derive(Clone, Debug)]
+enum UpdateState {
+    Idle,
+    Checking,
+    Done(Result<pic_ocr_viewer::updater::ReleaseInfo, String>),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PanelMode {
     Results,
     History,
+    Settings,
 }
 
 /// 右键弹出的上下文菜单状态。
@@ -71,6 +90,9 @@ struct Viewer {
     busy: bool,
     panel: PanelMode,
     context_menu: Option<ContextMenu>,
+    settings: Settings,
+    settings_tab: SettingsTab,
+    update_state: UpdateState,
 }
 
 impl Viewer {
@@ -78,7 +100,8 @@ impl Viewer {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
 
-        let engine = Arc::new(OcrEngine::new(resolve_model_dir()));
+        let settings = Settings::load();
+        let engine = Arc::new(OcrEngine::new(settings.effective_model_dir()));
         let status = match engine.check_models() {
             Ok(()) => format!("模型就绪：{}（完全离线）", engine.model_set_name()),
             Err(error) => error,
@@ -98,6 +121,9 @@ impl Viewer {
             busy: false,
             panel: PanelMode::Results,
             context_menu: None,
+            settings,
+            settings_tab: SettingsTab::General,
+            update_state: UpdateState::Idle,
         };
         if let Some(path) = initial {
             this.load_path(path, cx);
@@ -305,6 +331,75 @@ impl Viewer {
         cx.notify();
     }
 
+    fn select_model_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(SharedString::from("选择包含 PP-OCRv5 模型的目录")),
+        };
+        let prompt = cx.prompt_for_paths(options);
+        let entity = cx.entity();
+        window
+            .spawn(cx, async move |cx| {
+                if let Ok(Ok(Some(mut paths))) = prompt.await {
+                    if let Some(dir) = paths.pop() {
+                        let _ = cx.update(|_, cx| {
+                            entity.update(cx, |view, cx| view.apply_model_dir(dir, cx));
+                        });
+                    }
+                }
+            })
+            .detach();
+    }
+
+    fn apply_model_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        match self.settings.set_model_dir(dir.clone()) {
+            Ok(()) => {
+                self.engine = Arc::new(OcrEngine::new(dir));
+                let status = match self.engine.check_models() {
+                    Ok(()) => format!("模型目录已切换：{}（{}）", self.engine.model_dir().display(), self.engine.model_set_name()),
+                    Err(error) => format!("模型目录已切换但不完整：{error}"),
+                };
+                self.status = status;
+            }
+            Err(error) => self.status = error,
+        }
+        cx.notify();
+    }
+
+    fn reset_model_dir(&mut self, cx: &mut Context<Self>) {
+        match self.settings.clear_model_dir() {
+            Ok(()) => {
+                self.engine = Arc::new(OcrEngine::new(resolve_model_dir()));
+                self.status = format!("已恢复自动探测模型目录：{}", self.engine.model_dir().display());
+            }
+            Err(error) => self.status = error,
+        }
+        cx.notify();
+    }
+
+    fn check_update(&mut self, cx: &mut Context<Self>) {
+        self.update_state = UpdateState::Checking;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async { updater::check_latest() }).await;
+            let _ = this.update(cx, |view, cx| {
+                view.update_state = UpdateState::Done(result.map_err(|error| error));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        match open_in_browser(url) {
+            Ok(()) => self.status = format!("已在浏览器中打开: {url}"),
+            Err(error) => self.status = error,
+        }
+        cx.notify();
+    }
+
     fn install_association(&mut self, cx: &mut Context<Self>) {
         let executable = std::env::current_exe().unwrap_or_default();
         match assoc::install(&executable) {
@@ -382,10 +477,21 @@ impl Render for Viewer {
             }))
             .child(tool_button("history", "历史 (Ctrl+H)", &colors, cx, |view, _, cx| {
                 view.panel = match view.panel {
-                    PanelMode::Results => PanelMode::History,
                     PanelMode::History => PanelMode::Results,
+                    _ => PanelMode::History,
                 };
                 cx.notify();
+            }))
+            .child(tool_button("settings", "设置", &colors, cx, |view, _, cx| {
+                view.panel = match view.panel {
+                    PanelMode::Settings => PanelMode::Results,
+                    _ => PanelMode::Settings,
+                };
+                cx.notify();
+            }))
+            .child(tool_button("qq-group", "QQ交流群", &colors, cx, |view, _, cx| {
+                let url = QQ_GROUP_URL.to_string();
+                view.open_link(&url, cx);
             }))
             .child(tool_button("assoc", "设为图片默认程序", &colors, cx, |view, _, cx| {
                 view.install_association(cx);
@@ -574,7 +680,9 @@ impl Render for Viewer {
             );
 
         let panel_body = match self.panel {
-            PanelMode::Results => self.render_results(cx, &colors).into_any_element(),
+            PanelMode::Results | PanelMode::Settings => {
+                self.render_results(cx, &colors).into_any_element()
+            }
             PanelMode::History => self.render_history(cx, &colors).into_any_element(),
         };
 
@@ -589,6 +697,11 @@ impl Render for Viewer {
             .child(panel_body);
 
         let context_menu_layer = self.render_context_menu(cx, &colors);
+        let settings_layer = if self.panel == PanelMode::Settings {
+            self.render_settings(cx, &colors).into_any_element()
+        } else {
+            div().id("settings-hidden").invisible().into_any_element()
+        };
 
         let status_bar = div()
             .h(px(30.0))
@@ -631,8 +744,15 @@ impl Render for Viewer {
             .on_action(cx.listener(|view, _: &CopyText, _, cx| view.copy_text(cx)))
             .on_action(cx.listener(|view, _: &ToggleHistory, _, cx| {
                 view.panel = match view.panel {
-                    PanelMode::Results => PanelMode::History,
                     PanelMode::History => PanelMode::Results,
+                    _ => PanelMode::History,
+                };
+                cx.notify();
+            }))
+            .on_action(cx.listener(|view, _: &OpenSettings, _, cx| {
+                view.panel = match view.panel {
+                    PanelMode::Settings => PanelMode::Results,
+                    _ => PanelMode::Settings,
                 };
                 cx.notify();
             }))
@@ -653,6 +773,7 @@ impl Render for Viewer {
             )
             .child(status_bar)
             .child(context_menu_layer)
+            .child(settings_layer)
     }
 }
 
@@ -680,9 +801,17 @@ impl Viewer {
                         colors.text
                     })
                     .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
                         view.selected = Some(index);
-                        view.context_menu = None;
+                        // 双击结果行：弹出与右键相同的操作菜单，便于快速复制/打开链接。
+                        if event.click_count() >= 2 {
+                            view.context_menu = Some(ContextMenu {
+                                index: Some(index),
+                                origin: event.position(),
+                            });
+                        } else {
+                            view.context_menu = None;
+                        }
                         cx.notify();
                     }))
                     .on_mouse_down(
@@ -873,6 +1002,261 @@ impl Viewer {
         menu
     }
 
+    /// 设置浮层：模型目录、GitHub Release 版本管控、QQ 群入口。
+    fn render_settings(&self, cx: &mut Context<Self>, colors: &Colors) -> Stateful<Div> {
+        let mut panel = div()
+            .id("settings-panel")
+            .absolute()
+            .right(px(12.0))
+            .top(px(56.0))
+            .w(px(420.0))
+            .max_h(px(560.0))
+            .overflow_y_scroll()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.background)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            );
+
+        let tab = |id: &'static str, label: &'static str, active: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .bg(if active { colors.selected } else { colors.container })
+                .text_color(if active { colors.selected_text } else { colors.text })
+                .cursor_pointer()
+                .child(label)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.settings_tab = if id == "settings-tab-update" {
+                        SettingsTab::Update
+                    } else {
+                        SettingsTab::General
+                    };
+                    cx.notify();
+                }))
+        };
+
+        panel = panel.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(tab("settings-tab-general", "常规", self.settings_tab == SettingsTab::General, cx))
+                .child(tab("settings-tab-update", "更新", self.settings_tab == SettingsTab::Update, cx))
+                .child(
+                    div()
+                        .id("settings-close")
+                        .ml_auto()
+                        .px_2()
+                        .text_color(colors.disabled)
+                        .cursor_pointer()
+                        .child("✕ 关闭")
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.panel = PanelMode::Results;
+                            cx.notify();
+                        })),
+                ),
+        );
+
+        match self.settings_tab {
+            SettingsTab::General => {
+                let ready = model_dir_ready(self.engine.model_dir());
+                panel = panel
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child("模型目录"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if ready { rgba(0x22c55eff) } else { rgba(0xef4444ff) })
+                            .child(format!(
+                                "{}（{}）",
+                                self.engine.model_dir().display(),
+                                if ready { "模型完整" } else { "缺少模型文件" }
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.disabled)
+                            .child(format!("设置文件: {}", Settings::path().display())),
+                    )
+                    .child(
+                        div()
+                            .id("settings-model-dir")
+                            .mt_1()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(colors.selected)
+                            .text_color(colors.selected_text)
+                            .text_sm()
+                            .cursor_pointer()
+                            .child("选择模型目录（含 4 个模型文件）")
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.select_model_dir(window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("settings-model-reset")
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(colors.container)
+                            .text_sm()
+                            .cursor_pointer()
+                            .child("恢复自动探测（exe 同级 models → 用户目录）")
+                            .on_click(cx.listener(|view, _, _, cx| view.reset_model_dir(cx))),
+                    )
+                    .child(div().h(px(1.0)).bg(colors.border))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child("交流与支持"),
+                    )
+                    .child(
+                        div()
+                            .id("settings-qq-group")
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(colors.selected)
+                            .text_color(colors.selected_text)
+                            .text_sm()
+                            .cursor_pointer()
+                            .child("加入 PicViewer 交流群（QQ）")
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.open_link(QQ_GROUP_URL, cx);
+                            })),
+                    );
+            }
+            SettingsTab::Update => {
+                panel = panel
+                    .child(
+                        div()
+                            .text_sm()
+                            .child(format!("当前版本: v{}", updater::CURRENT_VERSION)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.disabled)
+                            .child(format!("仓库: {}", updater::REPO_SLUG)),
+                    )
+                    .child(
+                        div()
+                            .id("settings-check-update")
+                            .mt_1()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(colors.selected)
+                            .text_color(colors.selected_text)
+                            .text_sm()
+                            .cursor_pointer()
+                            .child("检查 GitHub Release 更新")
+                            .on_click(cx.listener(|view, _, _, cx| view.check_update(cx))),
+                    );
+
+                match &self.update_state {
+                    UpdateState::Idle => {
+                        panel = panel.child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.disabled)
+                                .child("点击上方按钮检查最新版本（仅检查时联网）"),
+                        );
+                    }
+                    UpdateState::Checking => {
+                        panel = panel.child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.disabled)
+                                .child("正在检查更新…"),
+                        );
+                    }
+                    UpdateState::Done(Ok(release)) => {
+                        let newer = release.is_newer();
+                        panel = panel
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(if newer { rgba(0x22c55eff) } else { colors.text })
+                                    .child(format!(
+                                        "{} v{}{}",
+                                        if newer { "发现新版本:" } else { "已是最新版本:" },
+                                        release.version(),
+                                        release.name.as_deref().unwrap_or("")
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.disabled)
+                                    .child(format!("发布于: {}", release.published_at.as_deref().unwrap_or("未知"))),
+                            );
+                        if let Some(asset) = release.preferred_asset() {
+                            let url = asset.browser_download_url.clone();
+                            panel = panel.child(
+                                div()
+                                    .id("settings-download-update")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(colors.selected)
+                                    .text_color(colors.selected_text)
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .child(format!("下载安装包: {}", asset.name))
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.open_link(&url, cx);
+                                    })),
+                            );
+                        }
+                        let page = release.html_url.clone();
+                        panel = panel.child(
+                            div()
+                                .id("settings-release-page")
+                                .px_3()
+                                .py_1()
+                                .text_sm()
+                                .text_color(rgba(0x38bdf8ff))
+                                .cursor_pointer()
+                                .child("查看发布说明")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.open_link(&page, cx);
+                                })),
+                        );
+                    }
+                    UpdateState::Done(Err(error)) => {
+                        panel = panel.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba(0xef4444ff))
+                                .child(error.clone()),
+                        );
+                    }
+                }
+            }
+        }
+        panel
+    }
+
     fn render_history(&self, cx: &mut Context<Self>, colors: &Colors) -> Div {
         let entries: Vec<HistoryEntry> = self.history.entries().to_vec();
         let rows = entries
@@ -992,6 +1376,7 @@ fn run(cx: &mut App) {
         KeyBinding::new("secondary-r", RunOcr, Some(CONTEXT)),
         KeyBinding::new("secondary-c", CopyText, Some(CONTEXT)),
         KeyBinding::new("secondary-h", ToggleHistory, Some(CONTEXT)),
+        KeyBinding::new("secondary-comma", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("plus", ZoomIn, Some(CONTEXT)),
         KeyBinding::new("minus", ZoomOut, Some(CONTEXT)),
         KeyBinding::new("0", FitImage, Some(CONTEXT)),

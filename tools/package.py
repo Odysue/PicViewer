@@ -5,7 +5,7 @@ Produces a self-contained, fully-offline install bundle for the current
 platform. The bundle always contains: the release binary, ONNX Runtime shared
 library, and the PP-OCRv5 model set. Optionally a native installer is built:
 
-  Windows : MSI via WiX (if available) + portable ZIP
+  Windows : EXE installer via Inno Setup (preferred) / MSI via WiX + portable ZIP
   macOS   : .app bundle + DMG (if hdiutil available) + tar.gz
   Linux   : .deb (if dpkg-deb available) + tar.gz
 
@@ -158,9 +158,12 @@ def make_msi(staging, out_dir, key):
       <Component Id="RuntimeLibrary" Guid="1a2b3c4d-0002-4000-8000-000000000002">
         <File Id="OrtDll" Source="payload/onnxruntime.dll" KeyPath="yes" />
       </Component>
+      <!-- 关键修复：模型必须位于 INSTALLFOLDER/models 子目录，
+           程序才会优先用安装目录的模型，而不是回退到 AppData。 -->
+      <Directory Id="MODELSDIR" Name="models" />
     </DirectoryRef>
 
-    <ComponentGroup Id="ModelFiles" Directory="INSTALLFOLDER">
+    <ComponentGroup Id="ModelFiles" Directory="MODELSDIR">
       <Files Include="payload/models/**" />
     </ComponentGroup>
 
@@ -181,6 +184,51 @@ def make_msi(staging, out_dir, key):
         return None
     print("Created", msi)
     return msi
+
+
+def find_iscc():
+    """Locate Inno Setup's ISCC.exe (PATH, local vendor dir, or standard install)."""
+    candidates = [shutil.which("ISCC"), shutil.which("iscc")]
+    local = os.path.join(ROOT, "tools", "vendor", "inno", "ISCC.exe")
+    candidates.append(local if os.path.isfile(local) else None)
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")):
+        if base:
+            candidates.append(os.path.join(base, "Inno Setup 6", "ISCC.exe"))
+            candidates.append(os.path.join(base, "Inno Setup 5", "ISCC.exe"))
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def make_inno_setup(staging, out_dir, key):
+    """Build an EXE installer with Inno Setup when ISCC.exe is available."""
+    iscc = find_iscc()
+    if not iscc:
+        print("Inno Setup (ISCC.exe) not found; skipping EXE installer. "
+              "Install Inno Setup 6 and/or place ISCC.exe at tools/vendor/inno/ISCC.exe.")
+        return None
+
+    inno_dir = os.path.join(ROOT, "target", "package", "inno")
+    if os.path.isdir(inno_dir):
+        shutil.rmtree(inno_dir)
+    os.makedirs(inno_dir, exist_ok=True)
+    shutil.copytree(staging, os.path.join(inno_dir, "payload"))
+
+    # OutputBaseFilename in the .iss already includes the version; place output in out_dir.
+    iss_src = os.path.join(ROOT, "tools", "installer.iss")
+    iss = os.path.join(inno_dir, "installer.iss")
+    shutil.copy2(iss_src, iss)
+
+    try:
+        run(iscc, iss, "/Qp", f"/O{out_dir}", f"/Fpic-ocr-viewer-{VERSION}-{key}-setup")
+    except (subprocess.CalledProcessError, FileNotFoundError) as error:
+        print(f"Inno Setup build failed: {error}; skipping EXE installer.")
+        return None
+
+    installer = os.path.join(out_dir, f"pic-ocr-viewer-{VERSION}-{key}-setup.exe")
+    print("Created", installer)
+    return installer if os.path.isfile(installer) else None
 
 
 def make_app_and_dmg(staging, out_dir, key):
@@ -276,7 +324,8 @@ def main():
 
     if platform.system() == "Windows":
         make_zip(staging, out_dir, key)
-        make_msi(staging, out_dir, key)
+        make_inno_setup(staging, out_dir, key)   # 首选：可选择安装路径的 EXE 安装器
+        make_msi(staging, out_dir, key)          # 兼容：企业部署用 MSI
     elif platform.system() == "Darwin":
         make_app_and_dmg(staging, out_dir, key)
         make_targz(staging, out_dir, key)

@@ -7,12 +7,16 @@
 - 打开本地图片文件、从剪贴板粘贴截图（Ctrl+V）
 - 后台线程 OCR 识别，按原图坐标绘制识别框，点击结果高亮对应框
 - 一键复制识别文本；每行都有独立「复制」按钮和「复制全部」
-- **识别结果右键菜单**：复制此行 / 复制全部 / 检测到网址时用系统默认浏览器打开
+- **识别结果操作菜单**：右键或**双击**结果行 → 复制此行 / 复制全部 / 检测到网址时用系统默认浏览器打开
 - **历史解析**：每次成功识别自动保存图片副本与结果，可随时回看、删除
+- **设置面板**（Ctrl+, 或「设置」按钮）：
+  - 自定义模型目录，或使用「恢复自动探测」（exe 同级 `models/` → 用户目录）
+  - GitHub Release 版本检查与下载入口
+  - QQ 交流群一键加入
 - 缩放 / 适应窗口
 - Windows 下可注册为图片文件的默认打开程序
 - Release 构建隐藏控制台窗口，带专属应用图标
-- 一键打包为可安装程序（Windows MSI、macOS DMG、Linux DEB）+ 便携包
+- 一键打包为可安装程序（Windows Inno Setup EXE / MSI、macOS DMG、Linux DEB）+ 便携包
 
 ## 快捷键
 
@@ -23,8 +27,10 @@
 | Ctrl/Cmd + R | 开始 OCR |
 | Ctrl/Cmd + C | 复制识别文本 |
 | Ctrl/Cmd + H | 切换历史面板 |
+| Ctrl/Cmd + , | 打开设置 |
 | + / - | 放大 / 缩小 |
 | 0 | 适应窗口 |
+| 双击识别行 | 弹出复制 / 浏览器打开菜单 |
 
 ## 从源码构建
 
@@ -90,7 +96,10 @@ python tools/publish_release.py --tag v0.1.1 --notes "本次更新说明"
 
 仓库自带 `.github/workflows/package.yml`，推送 `v*` 标签或在 Actions 手动触发，会自动在 Windows/macOS/Linux 三个 runner 上构建、打包并汇总为单一发布包。
 
-Windows MSI 需要 WiX 6 及 UI 扩展（提供可选择安装路径的安装向导）：
+### Windows 安装器
+
+- **首选：Inno Setup**（`tools/installer.iss`，生成带安装路径选择的 EXE）。安装 Inno Setup 6 后 `package.py` 会自动找到 `ISCC.exe`；也可把它放到 `tools/vendor/inno/ISCC.exe`。模型会安装到 `{app}\models`，与 exe 同级。
+- **兼容：WiX MSI**。WiX 6 及 UI 扩展：
 
 ```bash
 dotnet tool install --global wix --version 6.0.2
@@ -98,6 +107,23 @@ wix extension add WixToolset.UI.wixext/6.0.2
 ```
 
 MSI 安装向导中的「Installation Folder」页允许自定义安装路径。macOS DMG 需要 `hdiutil`；Linux DEB 需要 `dpkg-deb`。这些工具缺失时脚本会跳过对应格式，仍生成便携包。
+
+### 模型目录优先级
+
+程序按以下顺序查找模型，**优先使用安装目录内的模型**：
+
+1. 设置面板中用户指定的目录（保存到 `%LOCALAPPDATA%/pic-ocr-viewer/settings.json`）
+2. 环境变量 `PIC_OCR_MODELS`
+3. **exe 同级的 `models/`**（安装包和便携版都把模型放在这里）
+4. 当前工作目录的 `models/`（源码运行）
+5. `%LOCALAPPDATA%/pic-ocr-viewer/models/`（兜底）
+
+> 旧版 MSI 曾把模型文件平铺到安装根目录（没有 `models/` 子目录），导致程序回退到 AppData 里的模型。现已修复打包脚本；若你已安装旧版，可在「设置 → 常规 → 选择模型目录」指向安装目录下的 `models` 文件夹，或重新安装新版。
+
+## 版本管控与 QQ 群
+
+- 设置面板「更新」页通过 GitHub Releases API 检查新版本，可一键打开下载页；仅检查时联网，OCR 始终离线。
+- 设置面板「常规」页和工具栏都有 QQ 交流群入口：点击用默认浏览器打开群邀请链接。
 
 图标由 `tools/make_icon.py` 用纯 Python 标准库生成（相框 + 扫描线 + OCR 徽章）：
 
