@@ -167,7 +167,7 @@ def main():
             raise SystemExit(f"missing asset: {asset}")
 
     # 用远端 main 的提交建标签：即使本地分支尚未与远端同步也不会指向不存在的对象。
-    remote = request("GET", f"{API}/repos/{OWNER}/{REPO}/git/ref/heads/main", token)
+    _, remote = request("GET", f"{API}/repos/{OWNER}/{REPO}/git/ref/heads/main", token)
     sha = remote["object"]["sha"]
     print(f"tagging remote main at {sha[:12]}")
     ensure_tag(token, sha, args.tag)
