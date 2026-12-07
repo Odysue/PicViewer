@@ -166,8 +166,10 @@ def main():
         if not asset.is_file():
             raise SystemExit(f"missing asset: {asset}")
 
-    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT,
-                         capture_output=True, text=True, check=True).stdout.strip()
+    # 用远端 main 的提交建标签：即使本地分支尚未与远端同步也不会指向不存在的对象。
+    remote = request("GET", f"{API}/repos/{OWNER}/{REPO}/git/ref/heads/main", token)
+    sha = remote["object"]["sha"]
+    print(f"tagging remote main at {sha[:12]}")
     ensure_tag(token, sha, args.tag)
     release_id = ensure_release(token, args.tag, args.title, args.notes)
 
