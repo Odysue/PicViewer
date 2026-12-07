@@ -7,3 +7,6 @@ onnxruntime.dll
 libonnxruntime*.so
 libonnxruntime*.dylib
 onnxruntime.nupkg
+__pycache__/
+*.pyc
+/tools/vendor/innosetup.exe
